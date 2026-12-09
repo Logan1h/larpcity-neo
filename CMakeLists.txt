@@ -163,7 +163,8 @@ larp_library(larp_gpu
   src/gpu/formats.cpp
   $<$<PLATFORM_ID:Windows>:src/gpu/descriptor_record_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/gpu/descriptor_win.cpp>
-  $<$<PLATFORM_ID:Windows>:src/gpu/descriptor_host_win.cpp>)
+  $<$<PLATFORM_ID:Windows>:src/gpu/descriptor_host_win.cpp>
+  $<$<PLATFORM_ID:Windows>:src/gpu/byteviews_win.cpp>)
 target_link_libraries(larp_gpu PUBLIC larp_core larp_formats)
 # pipeline.rs and pipeline/*.rs, shader_cache.rs: pipelines, their lists and blobs on disk, the workers.
 target_sources(larp_gpu PRIVATE src/gpu/shader_cache.cpp
@@ -484,6 +485,7 @@ if(LARP_TESTS)
     tests/unit/gpu/descriptor_record_test.cpp
     tests/unit/gpu/descriptor_test.cpp
     tests/unit/gpu/descriptor_host_test.cpp
+    $<$<PLATFORM_ID:Windows>:tests/unit/gpu/byteviews_test.cpp>
     tests/unit/shader/gfx10_test.cpp
     tests/unit/shader/dxbc_test.cpp
     tests/unit/shader/native_test.cpp
