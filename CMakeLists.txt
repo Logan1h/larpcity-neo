@@ -246,6 +246,9 @@ target_sources(larp_gpu PRIVATE $<$<PLATFORM_ID:Windows>:src/gpu/allocators_win.
 target_sources(larp_gpu PRIVATE $<$<PLATFORM_ID:Windows>:src/gpu/staging_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/gpu/heapfeed_win.cpp>)
 
+# formatviews.rs.
+target_sources(larp_gpu PRIVATE src/gpu/formatviews.cpp)
+
 # larp-shader: the console shader translator (the GFX10 decoder so far).
 larp_library(larp_shader
   src/shader/gfx10.cpp
@@ -535,6 +538,7 @@ if(LARP_TESTS)
   target_sources(larp_unit PRIVATE tests/unit/gpu/pager_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/poolheap_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/heapfeed_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/formatviews_test.cpp)
   # apps/larp title hooks (no GPU layer behind them here: apps/larp/layer.h).
   target_sources(larp_unit PRIVATE tests/unit/app/hooks_test.cpp apps/larp/hooks.cpp apps/larp/pieces.cpp apps/larp/copyback.cpp)
   # `larp inspect` on made images.
