@@ -815,6 +815,8 @@ Res<> execute(const Request& r, const std::optional<MipDestination>& into, Worke
     if (!into || into->kind == MipDestination::Kind::Refused) return std::unexpected(fail(r, kInvalidArg, "copying"));
     // When targeting a transient mip buffer (layer-owned memory without write
     // guards), read directly into the buffer and skip the extra staging copy.
+    // A failed read returns an error before the mip destination is committed,
+    // so any partial bytes written into the transient buffer are never uploaded.
     if ((options & kMemorySource) == 0 && into->kind == MipDestination::Kind::Buffer) {
       auto done = into_destination(r, into, n, [&](std::span<u8> out) -> Res<usize> {
         if (auto ok = read_into(r, out); !ok) return std::unexpected(ok.error());

@@ -787,7 +787,7 @@ TEST(hle1_perf_switch_values) {
   // The defaults the release ships with (a change here is a decision to
   // write down in design/HYBRID.md with its measurement).
   CHECK(!hle::perfsw::audio_decode_thread.by_default());
-  CHECK(hle::perfsw::dstorage_worker_handles.by_default());
+  CHECK(!hle::perfsw::dstorage_worker_handles.by_default());
   CHECK(!hle::perfsw::sound_threads.by_default());
   CHECK(!hle::perfsw::dstorage_store_zlib.by_default());
   CHECK(!hle::perfsw::residency_by_card.by_default());

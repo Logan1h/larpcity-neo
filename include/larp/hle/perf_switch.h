@@ -19,11 +19,12 @@
 //   convolutions run on a worker of each connection instead of the caller's
 //   thread. On by default once an in-game drive shows no late audio; the
 //   inline path then stays as the kill switch for one release, then goes.
-// - LARP_DSTORAGE_WORKER_HANDLES, on: a storage read takes a handle of its
+// - LARP_DSTORAGE_WORKER_HANDLES, off: a storage read takes a handle of its
 //   own on a drive known not to seek. Measured 1.7x to 2.4x the bytes a
 //   second with 2 to 12 readers at once and 0.97x with one (3% less, the
-//   same in three runs); spinning drives stay single-handle via `seeks == false`,
-//   and LARP_DSTORAGE_WORKER_HANDLES=0 remains the kill switch.
+//   same in three runs), so it is not on by default until the in-game gate
+//   shows the storage workers' read time fall; then the old path stays as
+//   the kill switch for one release.
 // - LARP_DSTORAGE_STORE_ZLIB, off: zlib-only results are kept in the decoded
 //   store. On by default only if the gate on a 6-core PC shows the worker
 //   time fall without a longer tail; otherwise it stays an option (it trades
@@ -132,7 +133,7 @@ inline Switch audio_decode_thread{"LARP_AUDIO_DECODE_THREAD",
                                   "audio decode and reverb convolution on a worker, off the title's mixer thread",
                                   false};
 inline Switch dstorage_worker_handles{
-    "LARP_DSTORAGE_WORKER_HANDLES", "a file handle of its own for each storage read on drives that do not seek", true};
+    "LARP_DSTORAGE_WORKER_HANDLES", "a file handle of its own for each storage read on drives that do not seek", false};
 inline Switch dstorage_store_zlib{"LARP_DSTORAGE_STORE_ZLIB", "zlib-only results kept in the decoded-result store",
                                   false};
 inline Switch sound_threads{"LARP_SOUND_THREADS",
