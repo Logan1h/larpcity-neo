@@ -3,7 +3,7 @@ Neo patch: adaptive pipeline worker pacing to prevent CPU saturation
 Purpose: Prevents larp-pipelines-* compiler workers from saturating logical CPU cores (observed 6.87-8.02 cores / 12 threads causing 436-1342 ms p99/p99.9 frame-time spikes and 2.3 fps 1% lows during startup/reconfiguration). Caps hold workers to 2/3 logical cores (leaving headroom for game/render/dstorage threads) and steady in-play workers to logical / 4 (clamped 2..4).
 Roadmap: Goal #1 / CPU Frame-Pacing & Pipeline Worker Scheduling
 Switch: LARP_NEO_PIPELINE_PACING=1, default OFF (waits for in-world route gate).
-Quality: none (adjusts worker concurrency only; identical compiled pipelines).
+Quality: none (adjusts worker concurrency only; identical compiled pipelines. Trade-off vs 0203-workers-in-play-cap-3740.patch: 0203 caps only in-play workers while leaving startup hold uncapped, whereas LARP_NEO_PIPELINE_PACING caps both hold (2/3 logical) and steady in-play (logical/4, clamp 2..4) workers; on high-core CPUs e.g. 32T, 4 steady workers instead of 24 trades first-start rebuild throughput for lower p99 frame-time spikes).
 Cache: none
 Measured: Verified via unit tests, release build, and 55s startup/IIS A/B capture; in-world route A/B pending.
 Applies-to: release 06c7b857, amd 15c6efcd
@@ -11,13 +11,6 @@ diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline
 index e6a1dca..c9a62b5 100644
 --- a/crates/larp-gpu/src/pipeline/make.rs
 +++ b/crates/larp-gpu/src/pipeline/make.rs
-@@ -1984,4 +1984,4 @@ fn total_ram_gib() -> Option<u64> {
- /// Default pipeline compiler worker count: scaled to CPU threads AND capped by
--/// physical RAM so concurrent D3D12 driver compiles (~400–600 MB working set each)
--/// do not exhaust system memory or thrash the pagefile on 16–32 GiB PCs.
-+/// physical RAM so concurrent D3D12 driver compiles (~400вЂ“600 MB working set each)
-+/// do not exhaust system memory or thrash the pagefile on 16вЂ“32 GiB PCs.
- ///
 @@ -1991,3 +1991,19 @@ fn total_ram_gib() -> Option<u64> {
  /// 11.5 GB with 13 GB of the PC's memory still free.
 +fn pipeline_pacing_on() -> bool {

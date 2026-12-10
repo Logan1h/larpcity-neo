@@ -79,12 +79,7 @@ index ba13aa4..cf8c234 100644
 +                    reconfig,
 +                )
              });
-@@ -1694,2 +1738,4 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
-                 made_here = true;
-+                let prev = if reconfig { slot.take() } else { None };
-+                drop(prev);
-                 crate::cardzones::own(list, CARD_UPSCALING);
-@@ -1921 +1967,34 @@ pub(crate) fn report(frames: f64) {
+@@ -1921 +1965,34 @@ pub(crate) fn report(frames: f64) {
  }
 +
 +#[cfg(test)]
