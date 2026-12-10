@@ -43,10 +43,11 @@ diff --git a/shaders/replace/08e50a381bf0a55d.compute.hlsl b/shaders/replace/08e
 index 89fd798..13157f0 100644
 --- a/shaders/replace/08e50a381bf0a55d.compute.hlsl
 +++ b/shaders/replace/08e50a381bf0a55d.compute.hlsl
-@@ -133,3 +133,3 @@ void rt_count(uint i, bool lanes)
+@@ -133,3 +133,5 @@ void rt_count(uint i, bool lanes)
          uint was;
--        rt_counts.InterlockedAdd(RT_COUNTS_AT + 4u * i, n, was);
-+        // skipped rt_counts atomic in release
++#ifdef LARP_RT_DIAG_COUNTS
+         rt_counts.InterlockedAdd(RT_COUNTS_AT + 4u * i, n, was);
++#endif
      }
 @@ -780,4 +780,4 @@ void comp_main()
                                              RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
@@ -98,10 +99,11 @@ diff --git a/shaders/replace/0fa0a1fcb90a8d21.compute.hlsl b/shaders/replace/0fa
 index 71819d3..8568154 100644
 --- a/shaders/replace/0fa0a1fcb90a8d21.compute.hlsl
 +++ b/shaders/replace/0fa0a1fcb90a8d21.compute.hlsl
-@@ -131,3 +131,3 @@ void rt_count(uint i, bool lanes)
+@@ -131,3 +131,5 @@ void rt_count(uint i, bool lanes)
          uint was;
--        rt_counts.InterlockedAdd(RT_COUNTS_AT + 4u * i, n, was);
-+        // skipped rt_counts atomic in release
++#ifdef LARP_RT_DIAG_COUNTS
+         rt_counts.InterlockedAdd(RT_COUNTS_AT + 4u * i, n, was);
++#endif
      }
 @@ -832,4 +832,4 @@ void comp_main()
                                          RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
@@ -433,10 +435,11 @@ diff --git a/shaders/replace/381ef16494cc782d.compute.hlsl b/shaders/replace/381
 index c35df62..ba83f60 100644
 --- a/shaders/replace/381ef16494cc782d.compute.hlsl
 +++ b/shaders/replace/381ef16494cc782d.compute.hlsl
-@@ -175,3 +175,3 @@ void rt_count(uint i, bool lanes)
+@@ -175,3 +175,5 @@ void rt_count(uint i, bool lanes)
          uint was;
--        rt_counts.InterlockedAdd(RT_COUNTS_AT + 4u * i, n, was);
-+        // skipped rt_counts atomic in release
++#ifdef LARP_RT_DIAG_COUNTS
+         rt_counts.InterlockedAdd(RT_COUNTS_AT + 4u * i, n, was);
++#endif
      }
 @@ -1005,4 +1005,4 @@ void comp_main()
                                                  RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
@@ -535,10 +538,11 @@ diff --git a/shaders/replace/41d9434155880e8a.compute.hlsl b/shaders/replace/41d
 index a3265ee..6d217de 100644
 --- a/shaders/replace/41d9434155880e8a.compute.hlsl
 +++ b/shaders/replace/41d9434155880e8a.compute.hlsl
-@@ -196,3 +196,3 @@ void rt_count(uint i, bool lanes)
+@@ -196,3 +196,5 @@ void rt_count(uint i, bool lanes)
          uint was;
--        rt_counts.InterlockedAdd(RT_COUNTS_AT + 4u * i, n, was);
-+        // skipped rt_counts atomic in release
++#ifdef LARP_RT_DIAG_COUNTS
+         rt_counts.InterlockedAdd(RT_COUNTS_AT + 4u * i, n, was);
++#endif
      }
 @@ -1257,4 +1257,4 @@ void comp_main()
                                              RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
@@ -824,10 +828,11 @@ diff --git a/shaders/replace/6d7fe7745ab9c6d8.compute.hlsl b/shaders/replace/6d7
 index c558020..9503ad0 100644
 --- a/shaders/replace/6d7fe7745ab9c6d8.compute.hlsl
 +++ b/shaders/replace/6d7fe7745ab9c6d8.compute.hlsl
-@@ -174,3 +174,3 @@ void rt_count(uint i, bool lanes)
+@@ -174,3 +174,5 @@ void rt_count(uint i, bool lanes)
          uint was;
--        rt_counts.InterlockedAdd(RT_COUNTS_AT + 4u * i, n, was);
-+        // skipped rt_counts atomic in release
++#ifdef LARP_RT_DIAG_COUNTS
+         rt_counts.InterlockedAdd(RT_COUNTS_AT + 4u * i, n, was);
++#endif
      }
 @@ -1046,4 +1046,4 @@ void comp_main()
                                                  RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
@@ -982,10 +987,11 @@ diff --git a/shaders/replace/8e5d070d8d4793ea.compute.hlsl b/shaders/replace/8e5
 index 9336722..6418c84 100644
 --- a/shaders/replace/8e5d070d8d4793ea.compute.hlsl
 +++ b/shaders/replace/8e5d070d8d4793ea.compute.hlsl
-@@ -181,3 +181,3 @@ void rt_count(uint i, bool lanes)
+@@ -181,3 +181,5 @@ void rt_count(uint i, bool lanes)
          uint was;
--        rt_counts.InterlockedAdd(RT_COUNTS_AT + 4u * i, n, was);
-+        // skipped rt_counts atomic in release
++#ifdef LARP_RT_DIAG_COUNTS
+         rt_counts.InterlockedAdd(RT_COUNTS_AT + 4u * i, n, was);
++#endif
      }
 @@ -956,4 +956,4 @@ void comp_main()
                                                      RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
