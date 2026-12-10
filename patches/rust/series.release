@@ -25,6 +25,9 @@ upstream/0110-slfg-camera-3838.patch
 common/0007-fg-missing-runtime-4191.patch
 # Test 5, upstream #3844 (in #4512; Cache: none): no panic when a table's list before is short of records.
 common/0008-table-list-records-3844.patch
+upstream/0126-root-srv-data-static-5497.patch
+upstream/0127-thread-affine-allocators-5573.patch
+upstream/0128-mips-retire-dedup-batch-5399.patch
 
 # Open (not merged) upstream changes, each OFF behind a switch until it is gated here. Only those whose
 # code is exactly the release's while the switch is off; the others are in series.release-open-extra.
@@ -33,6 +36,7 @@ upstream-open/0204-stream-small-reserve-4097.patch
 upstream-open/0206-heap-coalesce-936.patch
 upstream-open/0207-record-priority-3751.patch
 upstream-open/0208-async-pipelines-2673.patch
+upstream-open/0209-rt-blas-prefer-fast-trace-5498.patch
 
 # Neo own, after the series (made on the fully patched copy): the blob writer and the warm manifest (Test 3.1).
 common/0005-blob-writer-keeps-up.patch
