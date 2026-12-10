@@ -114,4 +114,118 @@ TEST(playstation_rumble_triggers_lightbar_and_bt_crc) {
   CHECK(trans.right[0] == 0x00);
 }
 
+struct FakeRumbleCall {
+  larp::usize slot = 0;
+  larp::u16 low = 0;
+  larp::u16 high = 0;
+};
+
+class FakeSource final : public Source {
+ public:
+  std::array<std::optional<PadState>, PADS> pads;
+  std::vector<FakeRumbleCall>* calls = nullptr;
+
+  std::optional<PadState> pad(larp::usize slot) override {
+    return (slot < PADS) ? pads[slot] : std::nullopt;
+  }
+
+  std::vector<KeyState> keys() override { return {}; }
+
+  Rumbler rumbler() const override {
+    return [c = calls](larp::usize slot, larp::u16 low, larp::u16 high) {
+      if (c != nullptr) c->push_back(FakeRumbleCall{slot, low, high});
+    };
+  }
+};
+
+TEST(playstation_sony_hid_path_filter) {
+  CHECK(is_sony_hid_path(L"\\\\?\\hid#vid_054c&pid_0ce6#7&1234#"));
+  CHECK(is_sony_hid_path(L"\\\\?\\HID#VID_054C&PID_0DF2#8&abcd#"));
+  CHECK(is_sony_hid_path(L"\\\\?\\hid#{00001124-0000-1000-8000-00805f9b34fb}_vid&0002054c_pid&0ce6#"));
+  CHECK(!is_sony_hid_path(L"\\\\?\\hid#vid_046d&pid_c539#"));
+  CHECK(!is_sony_hid_path(L"\\\\?\\hid#vid_1532&pid_0084#"));
+  CHECK(!is_sony_hid_path(L""));
+}
+
+TEST(playstation_composite_source_slots_and_rumble_isolation) {
+  // Case 1: Xbox on XInput 0 + DualSense on HID 0 (prefer_hid = false).
+  // Both must be reachable (slot 0 = Xbox, slot 1 = DualSense) with isolated rumble.
+  {
+    std::vector<FakeRumbleCall> x_calls;
+    std::vector<FakeRumbleCall> h_calls;
+    auto xin = std::make_unique<FakeSource>();
+    auto hid = std::make_unique<FakeSource>();
+    xin->calls = &x_calls;
+    hid->calls = &h_calls;
+    xin->pads[0] = PadState{.buttons = A};
+    hid->pads[0] = PadState{.buttons = B};
+
+    auto comp = make_composite_source(std::move(xin), std::move(hid), false);
+    auto rumbler = comp->rumbler();
+
+    const auto p0 = comp->pad(0);
+    const auto p1 = comp->pad(1);
+    REQUIRE(p0.has_value());
+    REQUIRE(p1.has_value());
+    CHECK(p0->buttons == A);
+    CHECK(p1->buttons == B);
+    CHECK(!comp->pad(2).has_value());
+
+    rumbler(0, 100, 200);
+    rumbler(1, 300, 400);
+    REQUIRE(x_calls.size() == 1);
+    REQUIRE(h_calls.size() == 1);
+    CHECK(x_calls[0].slot == 0 && x_calls[0].low == 100 && x_calls[0].high == 200);
+    CHECK(h_calls[0].slot == 0 && h_calls[0].low == 300 && h_calls[0].high == 400);
+  }
+
+  // Case 2: Single DualSense (HID 0, XInput empty) gets slot 0 and only HID rumble.
+  {
+    std::vector<FakeRumbleCall> x_calls;
+    std::vector<FakeRumbleCall> h_calls;
+    auto xin = std::make_unique<FakeSource>();
+    auto hid = std::make_unique<FakeSource>();
+    xin->calls = &x_calls;
+    hid->calls = &h_calls;
+    hid->pads[0] = PadState{.buttons = X};
+
+    auto comp = make_composite_source(std::move(xin), std::move(hid), false);
+    auto rumbler = comp->rumbler();
+    const auto p0 = comp->pad(0);
+    REQUIRE(p0.has_value());
+    CHECK(p0->buttons == X);
+
+    rumbler(0, 500, 600);
+    CHECK(x_calls.empty());
+    REQUIRE(h_calls.size() == 1);
+    CHECK(h_calls[0].slot == 0);
+  }
+
+  // Case 3: prefer_hid = true puts DualSense first and routes slot 0 rumble to HID only.
+  {
+    std::vector<FakeRumbleCall> x_calls;
+    std::vector<FakeRumbleCall> h_calls;
+    auto xin = std::make_unique<FakeSource>();
+    auto hid = std::make_unique<FakeSource>();
+    xin->calls = &x_calls;
+    hid->calls = &h_calls;
+    xin->pads[0] = PadState{.buttons = A};
+    hid->pads[0] = PadState{.buttons = B};
+
+    auto comp = make_composite_source(std::move(xin), std::move(hid), true);
+    auto rumbler = comp->rumbler();
+    REQUIRE(comp->pad(0).has_value());
+    REQUIRE(comp->pad(1).has_value());
+    CHECK(comp->pad(0)->buttons == B);
+    CHECK(comp->pad(1)->buttons == A);
+
+    rumbler(0, 111, 222);
+    rumbler(1, 333, 444);
+    REQUIRE(h_calls.size() == 1);
+    REQUIRE(x_calls.size() == 1);
+    CHECK(h_calls[0].slot == 0 && h_calls[0].low == 111);
+    CHECK(x_calls[0].slot == 0 && x_calls[0].low == 333);
+  }
+}
+
 }  // namespace

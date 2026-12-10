@@ -1,6 +1,13 @@
 // Native PlayStation HID support: DualShock 4 (both revisions and wireless
 // adapter) and DualSense / DualSense Edge over USB and Bluetooth (port of
-// larp-hle modules/gameinput/playstation.rs).
+// larp-hle modules/gameinput/playstation.rs at pin 06c7b857).
+//
+// Port notes vs upstream 06c7b857:
+// - When `SDL3.dll` is present, SDL remains the default backend unless
+//   `LARP_PAD_HID=1` (upstream uses SDL else XInput-only).
+// - Upstream's `LARP_DUALSENSE=0` (disable PS pad reading) and
+//   `LARP_DS_TRIGGERS=2/3` test/demo modes are omitted here.
+// - `parse_flag(nullopt)` defaults to `true` (unlike Rust's `parse_flag`).
 #pragma once
 
 #include <array>
@@ -85,7 +92,12 @@ void set_live_lightbar(std::optional<std::string_view> spec);
     usize length,
     bool reset_lightbar);
 
-/// Windows HID backend (`playstation_win.cpp`).
+/// Windows HID backend (`playstation_win.cpp`) and composite routing.
+[[nodiscard]] bool is_sony_hid_path(std::wstring_view path) noexcept;
+[[nodiscard]] std::unique_ptr<Source> make_composite_source(
+    std::unique_ptr<Source> xinput,
+    std::unique_ptr<Source> sony,
+    bool prefer_hid);
 [[nodiscard]] bool present() noexcept;
 void rumble(usize slot, u16 low, u16 high);
 void stop_rumble();

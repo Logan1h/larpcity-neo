@@ -468,4 +468,129 @@ std::vector<u8> release_report(Sony pad, bool bluetooth, usize length, bool rese
       reset_lightbar ? std::optional<std::array<u8, 3>>(kLightbarDefault) : std::nullopt);
 }
 
+namespace {
+
+bool contains_ascii_icase(std::wstring_view haystack, std::wstring_view needle) noexcept {
+  if (needle.empty()) return true;
+  if (haystack.size() < needle.size()) return false;
+  auto lower_ascii = [](wchar_t ch) noexcept -> wchar_t {
+    return (ch >= L'A' && ch <= L'Z') ? static_cast<wchar_t>(ch + (L'a' - L'A')) : ch;
+  };
+  for (usize i = 0; i <= haystack.size() - needle.size(); ++i) {
+    bool match = true;
+    for (usize j = 0; j < needle.size(); ++j) {
+      if (lower_ascii(haystack[i + j]) != lower_ascii(needle[j])) {
+        match = false;
+        break;
+      }
+    }
+    if (match) return true;
+  }
+  return false;
+}
+
+enum class SlotOwner : u8 {
+  None,
+  XInput,
+  Hid,
+};
+
+struct SlotEntry {
+  SlotOwner owner = SlotOwner::None;
+  usize backend_slot = 0;
+};
+
+struct SlotTable {
+  std::mutex mutex;
+  std::array<SlotEntry, PADS> entries{};
+};
+
+/// Combines XInput (`host::Host`) and native PlayStation HID (`playstation`)
+/// into a single shared slot table so multi-pad setups do not collide and
+/// rumble reaches only the backend owning the slot.
+class CompositeSource final : public Source {
+ public:
+  CompositeSource(std::unique_ptr<Source> xinput, std::unique_ptr<Source> sony, bool prefer_hid)
+      : xinput_(std::move(xinput)), sony_(std::move(sony)), prefer_hid_(prefer_hid) {}
+
+  std::optional<PadState> pad(usize slot) override {
+    if (slot >= PADS) return std::nullopt;
+
+    std::array<std::optional<PadState>, PADS> x_pads;
+    std::array<std::optional<PadState>, PADS> h_pads;
+    for (usize i = 0; i < PADS; ++i) {
+      if (xinput_) x_pads[i] = xinput_->pad(i);
+      if (sony_) h_pads[i] = sony_->pad(i);
+    }
+
+    std::array<std::optional<PadState>, PADS> merged;
+    std::array<SlotEntry, PADS> next_entries{};
+    usize out = 0;
+
+    auto append_from = [&](const std::array<std::optional<PadState>, PADS>& src, SlotOwner owner) {
+      for (usize i = 0; i < PADS && out < PADS; ++i) {
+        if (!src[i].has_value()) continue;
+        merged[out] = src[i];
+        next_entries[out] = SlotEntry{.owner = owner, .backend_slot = i};
+        ++out;
+      }
+    };
+
+    if (prefer_hid_) {
+      append_from(h_pads, SlotOwner::Hid);
+      append_from(x_pads, SlotOwner::XInput);
+    } else {
+      append_from(x_pads, SlotOwner::XInput);
+      append_from(h_pads, SlotOwner::Hid);
+    }
+
+    {
+      std::lock_guard lock(table_->mutex);
+      table_->entries = next_entries;
+    }
+    return merged[slot];
+  }
+
+  std::vector<KeyState> keys() override {
+    return xinput_ ? xinput_->keys() : std::vector<KeyState>{};
+  }
+
+  Rumbler rumbler() const override {
+    Rumbler xr = xinput_ ? xinput_->rumbler() : Rumbler{};
+    Rumbler sr = sony_ ? sony_->rumbler() : Rumbler{};
+    return [table = table_, xr = std::move(xr), sr = std::move(sr)](usize slot, u16 low, u16 high) {
+      if (slot >= PADS) return;
+      SlotEntry entry{};
+      {
+        std::lock_guard lock(table->mutex);
+        entry = table->entries[slot];
+      }
+      if (entry.owner == SlotOwner::XInput && xr) {
+        xr(entry.backend_slot, low, high);
+      } else if (entry.owner == SlotOwner::Hid && sr) {
+        sr(entry.backend_slot, low, high);
+      }
+    };
+  }
+
+ private:
+  std::unique_ptr<Source> xinput_;
+  std::unique_ptr<Source> sony_;
+  bool prefer_hid_ = false;
+  std::shared_ptr<SlotTable> table_ = std::make_shared<SlotTable>();
+};
+
+}  // namespace
+
+bool is_sony_hid_path(std::wstring_view path) noexcept {
+  return contains_ascii_icase(path, L"vid_054c") || contains_ascii_icase(path, L"vid&0002054c");
+}
+
+std::unique_ptr<Source> make_composite_source(
+    std::unique_ptr<Source> xinput,
+    std::unique_ptr<Source> sony,
+    bool prefer_hid) {
+  return std::make_unique<CompositeSource>(std::move(xinput), std::move(sony), prefer_hid);
+}
+
 }  // namespace larp::hle::gameinput::playstation

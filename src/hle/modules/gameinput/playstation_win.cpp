@@ -276,6 +276,7 @@ void scan_once() {
     if (!api.get_interface_detail(devs, &if_data, detail_buf.data(), needed, nullptr, nullptr)) continue;
     const wchar_t* dev_path_w = reinterpret_cast<const wchar_t*>(detail_buf.data() + sizeof(DWORD));
     std::wstring dev_path(dev_path_w);
+    if (!is_sony_hid_path(dev_path)) continue;
 
     {
       std::lock_guard lock(slots_mutex());

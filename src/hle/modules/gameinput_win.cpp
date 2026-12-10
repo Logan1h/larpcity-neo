@@ -760,51 +760,22 @@ Hub* start_hub(std::unique_ptr<Source> source) {
   return hub;
 }
 
-/// Combines XInput (`host::Host`) and native PlayStation HID (`playstation`)
-/// so DualSense / DualSense Edge / DualShock 4 work natively over USB and
-/// Bluetooth with adaptive triggers and lightbar even without `SDL3.dll`.
-class CompositeSource final : public Source {
- public:
-  CompositeSource(std::unique_ptr<Source> xinput, std::unique_ptr<Source> sony)
-      : xinput_(std::move(xinput)), sony_(std::move(sony)), prefer_hid_(playstation::hid_preferred()) {}
-
-  std::optional<PadState> pad(usize slot) override {
-    std::optional<PadState> first = prefer_hid_ ? sony_->pad(slot) : xinput_->pad(slot);
-    if (first.has_value()) return first;
-    return prefer_hid_ ? xinput_->pad(slot) : sony_->pad(slot);
-  }
-
-  std::vector<KeyState> keys() override { return xinput_->keys(); }
-
-  Rumbler rumbler() const override {
-    auto xr = xinput_->rumbler();
-    auto sr = sony_->rumbler();
-    return [xr = std::move(xr), sr = std::move(sr)](usize slot, u16 low, u16 high) {
-      xr(slot, low, high);
-      sr(slot, low, high);
-    };
-  }
-
- private:
-  std::unique_ptr<Source> xinput_;
-  std::unique_ptr<Source> sony_;
-  bool prefer_hid_ = false;
-};
-
 /// The host's input: pads from native PlayStation HID + XInput when
 /// `LARP_PAD_HID=1`, else SDL when it starts, else XInput + native PlayStation HID;
 /// the keyboard either way.
 std::unique_ptr<Source> host_source() {
   if (playstation::hid_preferred()) {
     LARP_LOG(Info, "gameinput", "host pads: native PlayStation HID + XInput (LARP_PAD_HID=1)");
-    return std::make_unique<CompositeSource>(std::make_unique<host::Host>(), playstation::start_hid_only_source());
+    return playstation::make_composite_source(
+        std::make_unique<host::Host>(), playstation::start_hid_only_source(), true);
   }
   auto started = sdl::start();
   if (started) return std::move(*started);
   const std::string why = started.error();
   LARP_LOG(Info, "gameinput", "host pads: XInput + native PlayStation HID (DualShock 4 / DualSense)",
            log_arg("sdl_skip", why));
-  return std::make_unique<CompositeSource>(std::make_unique<host::Host>(), playstation::start_hid_only_source());
+  return playstation::make_composite_source(
+      std::make_unique<host::Host>(), playstation::start_hid_only_source(), false);
 }
 
 Hub* the_hub() {
