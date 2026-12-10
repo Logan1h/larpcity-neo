@@ -1,8 +1,8 @@
 Neo patch: coalesce duplicate global barriers, scope legacy transitions, and drop redundant RT UAV flushes
 
-Purpose: Reduces per-frame GPU pipeline bubbles, L2 cache flushes, and driver command-list overhead across three hot synchronization paths: (1) deduplicates/coalesces redundant D3D12_GLOBAL_BARRIER entries in barriers::title_groups (collapsing duplicate (sync, access) pairs and subsuming entries covered by FULL); (2) replaces overly broad SYNC_ALL / ACCESS_COMMON in barriers::title_transition (legacy ResourceBarrier) with exact per-state (sync, access) scopes per the D3D12 Enhanced Barriers specification; (3) eliminates 1-2 redundant unconditional global NULL uav_barrier() flushes per RT BVH/TLAS build batch in rt::give_sizes.
+Purpose: Reduces per-frame GPU pipeline bubbles, L2 cache flushes, and driver command-list overhead across three hot synchronization paths: (1) deduplicates/coalesces redundant D3D12_GLOBAL_BARRIER entries in barriers::title_groups (collapsing duplicate (sync, access) pairs and subsuming entries covered by FULL); (2) eliminates 1-2 redundant unconditional global NULL uav_barrier() flushes per RT BVH/TLAS build batch in rt::give_sizes (both under LARP_NEO_BARRIER_OPT=1); and (3) replaces overly broad SYNC_ALL / ACCESS_COMMON in barriers::title_transition (legacy ResourceBarrier) with exact per-state (sync, access) scopes behind a separate opt-in switch LARP_NEO_SCOPED_LEGACY_TRANSITIONS=1 (with UNORDERED_ACCESS including SYNC_CLEAR_UNORDERED_ACCESS_VIEW | SYNC_COPY | SYNC_EXECUTE_INDIRECT). Checked host texture paths: host::record / texture uploads / readbacks / upscaler passes emit explicit host barriers around their own work before/after touching title textures, and legacy state 0 (COMMON) or unknown bits fall back to (SYNC_ALL, ACCESS_COMMON).
 Roadmap: Goal #1 / High-Impact Per-Frame GPU FPS Optimization
-Switch: LARP_NEO_BARRIER_OPT=1, default OFF (waits for in-world route gate).
+Switch: LARP_NEO_BARRIER_OPT=1 (dedup + RT UAV), LARP_NEO_SCOPED_LEGACY_TRANSITIONS=1 (scoped legacy transitions), both default OFF.
 Quality: none (preserves all memory ordering and D3D12 Enhanced Barrier validation invariants; zero visual change).
 Cache: none
 Measured: Verified via unit tests (dedup/subsumption + legacy state scope mapping) and release build; in-world GPU-bound route A/B pending.
@@ -11,14 +11,23 @@ diff --git a/crates/larp-gpu/src/barriers.rs b/crates/larp-gpu/src/barriers.rs
 index 6023185..0a5e695 100644
 --- a/crates/larp-gpu/src/barriers.rs
 +++ b/crates/larp-gpu/src/barriers.rs
-@@ -1029,2 +1029,64 @@ fn record(list7: &ID3D12GraphicsCommandList7, globals: &[Global], textures: &[Te
+@@ -1029,2 +1029,73 @@ fn record(list7: &ID3D12GraphicsCommandList7, globals: &[Global], textures: &[Te
  /// execute-indirect after it.
 +pub(crate) fn barrier_opt_on() -> bool {
 +    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 +    crate::neo::opt_in(
 +        &ON,
 +        "LARP_NEO_BARRIER_OPT",
-+        "global barrier coalescing, scoped legacy transitions, and redundant RT UAV barrier removal",
++        "global barrier coalescing and redundant RT UAV barrier removal",
++    )
++}
++
++pub(crate) fn scoped_legacy_transitions_on() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    crate::neo::opt_in(
++        &ON,
++        "LARP_NEO_SCOPED_LEGACY_TRANSITIONS",
++        "scoped D3D12 Enhanced Barrier sync/access for legacy ResourceBarrier transitions",
 +    )
 +}
 +
@@ -49,7 +58,7 @@ index 6023185..0a5e695 100644
 +    }
 +    const KNOWN: &[(u32, u32, u32)] = &[
 +        (0x4, 0x40, 0x8),                             // RENDER_TARGET
-+        (0x8, SYNC_ALL_SHADING, ACCESS_UNORDERED_ACCESS), // UNORDERED_ACCESS
++        (0x8, SYNC_ALL_SHADING | 0x0040_0000 | SYNC_COPY | 0x200, ACCESS_UNORDERED_ACCESS), // UNORDERED_ACCESS (+ ClearUAV, Copy, ExecuteIndirect)
 +        (0x10, SYNC_DEPTH_STENCIL, ACCESS_DEPTH_STENCIL_WRITE), // DEPTH_WRITE
 +        (0x20, SYNC_DEPTH_STENCIL, 0x40),             // DEPTH_READ
 +        (0x40, SYNC_ALL_SHADING, ACCESS_SHADER_RESOURCE), // NON_PIXEL_SHADER_RESOURCE
@@ -76,15 +85,15 @@ index 6023185..0a5e695 100644
 +}
 +
  pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bool {
-@@ -1037,2 +1099,5 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
+@@ -1037,2 +1108,5 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
          read.host_access();
 +        if barrier_opt_on() {
 +            dedup_globals(&mut read.kept);
 +        }
          #[cfg(feature = "diagnostics")]
-@@ -1088,5 +1153,10 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
+@@ -1088,5 +1162,10 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
  pub(crate) fn title_transition(list: &HostList, resource: usize, subresource: u32, before: u32, after: u32) {
-+    let ((sb, ab), (sa, aa)) = if barrier_opt_on() {
++    let ((sb, ab), (sa, aa)) = if scoped_legacy_transitions_on() {
 +        (legacy_state_sync_access(before), legacy_state_sync_access(after))
 +    } else {
 +        ((SYNC_ALL, ACCESS_COMMON), (SYNC_ALL, ACCESS_COMMON))
@@ -95,7 +104,7 @@ index 6023185..0a5e695 100644
 +        sync: [sb, sa],
 +        access: [ab, aa],
          layout: [state_layout(before), state_layout(after)],
-@@ -1661 +1731,32 @@ mod tests {
+@@ -1661 +1740,32 @@ mod tests {
  }
 +
 +#[cfg(test)]
