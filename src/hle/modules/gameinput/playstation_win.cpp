@@ -246,6 +246,19 @@ void scan_once() {
   void* devs = api.get_class_devs(&hid_guid, nullptr, nullptr, kDigcfPresent | kDigcfDeviceInterface);
   if (devs == INVALID_HANDLE_VALUE || devs == nullptr) return;
 
+  struct Candidate {
+    std::wstring path;
+    Sony pad = Sony::DualSense;
+    u16 vid = 0;
+    u16 pid = 0;
+    bool bluetooth = false;
+    usize input_len = 64;
+    usize output_len = 64;
+    usize feature_len = 0;
+    HANDLE h_read = INVALID_HANDLE_VALUE;
+  };
+  std::vector<Candidate> found;
+
   SpDeviceInterfaceData if_data{};
   if_data.cb_size = sizeof(SpDeviceInterfaceData);
   for (DWORD idx = 0; api.enum_interfaces(devs, nullptr, &hid_guid, idx, &if_data); ++idx) {
@@ -255,7 +268,6 @@ void scan_once() {
 
     std::vector<u8> detail_buf(needed, 0u);
     DWORD* cb_ptr = reinterpret_cast<DWORD*>(detail_buf.data());
-    *cb_ptr = sizeof(DWORD) + sizeof(wchar_t) * 2 > 8 ? 8 : 6;  // SP_DEVICE_INTERFACE_DETAIL_DATA_W cbSize on x64 is 8
 #if defined(_WIN64)
     *cb_ptr = 8;
 #else
@@ -277,8 +289,8 @@ void scan_once() {
       if (already) continue;
     }
 
-    HANDLE h_read = CreateFileW(dev_path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                                nullptr, OPEN_EXISTING, 0, nullptr);
+    HANDLE h_read =
+        CreateFileW(dev_path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
     if (h_read == INVALID_HANDLE_VALUE) continue;
 
     HidAttributes attrs{};
@@ -303,12 +315,28 @@ void scan_once() {
     }
 
     const bool bluetooth = (caps.output_report_byte_length > 64) || path_has_bthenum(dev_path);
-    HANDLE h_write = INVALID_HANDLE_VALUE;
-    if (!DuplicateHandle(GetCurrentProcess(), h_read, GetCurrentProcess(), &h_write, 0, FALSE,
-                         DUPLICATE_SAME_ACCESS)) {
-      CloseHandle(h_read);
-      continue;
-    }
+    found.push_back(Candidate{
+        .path = std::move(dev_path),
+        .pad = *sony,
+        .vid = attrs.vendor_id,
+        .pid = attrs.product_id,
+        .bluetooth = bluetooth,
+        .input_len = caps.input_report_byte_length,
+        .output_len = caps.output_report_byte_length,
+        .feature_len = caps.feature_report_byte_length,
+        .h_read = h_read,
+    });
+  }
+  api.destroy_info_list(devs);
+
+  // Prefer DualSense / DualSense Edge over DualShock 4 so DualSense takes slot 0.
+  std::stable_sort(found.begin(), found.end(), [](const Candidate& a, const Candidate& b) noexcept {
+    return a.pad == Sony::DualSense && b.pad != Sony::DualSense;
+  });
+
+  for (auto& c : found) {
+    HANDLE h_write = CreateFileW(c.path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                 OPEN_EXISTING, 0, nullptr);
 
     std::optional<usize> free_slot;
     auto alive = std::make_shared<std::atomic<bool>>(true);
@@ -319,11 +347,11 @@ void scan_once() {
           free_slot = i;
           auto& s = device_slots()[i];
           s.active = true;
-          s.path = dev_path;
-          s.pad = *sony;
-          s.bluetooth = bluetooth;
-          s.input_len = caps.input_report_byte_length;
-          s.output_len = caps.output_report_byte_length;
+          s.path = c.path;
+          s.pad = c.pad;
+          s.bluetooth = c.bluetooth;
+          s.input_len = c.input_len;
+          s.output_len = c.output_len;
           s.write_handle = h_write;
           s.alive = alive;
           s.state.reset();
@@ -338,23 +366,23 @@ void scan_once() {
       }
     }
     if (!free_slot.has_value()) {
-      CloseHandle(h_write);
-      CloseHandle(h_read);
-      break;
+      if (h_write != INVALID_HANDLE_VALUE) CloseHandle(h_write);
+      CloseHandle(c.h_read);
+      continue;
     }
 
     LARP_LOG(Info, "gameinput", "PlayStation pad connected",
              log_arg("slot", *free_slot),
-             log_arg("pad", sony_name(*sony)),
-             log_arg("transport", bluetooth ? "Bluetooth" : "USB"),
-             log_arg("path", wide_to_utf8(dev_path)));
+             log_arg("pad", sony_name(c.pad)),
+             log_arg("vid", c.vid),
+             log_arg("pid", c.pid),
+             log_arg("transport", c.bluetooth ? "Bluetooth" : "USB"),
+             log_arg("path", wide_to_utf8(c.path)));
 
-    std::thread(reader_thread_fn, *free_slot, h_read, std::move(alive), *sony, bluetooth,
-                static_cast<usize>(caps.input_report_byte_length),
-                static_cast<usize>(caps.feature_report_byte_length))
+    std::thread(reader_thread_fn, *free_slot, c.h_read, std::move(alive), c.pad, c.bluetooth,
+                c.input_len, c.feature_len)
         .detach();
   }
-  api.destroy_info_list(devs);
 }
 
 void ensure_scanner_started() {
